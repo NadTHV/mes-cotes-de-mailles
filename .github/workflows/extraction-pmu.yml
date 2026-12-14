@@ -10,7 +10,10 @@ on:
     # GitHub retarde ou saute souvent des crons : déclenchement toutes les 30 min (UTC 07h-20h).
     # La file (concurrency) ne garde qu'un run en attente : pas de doublon, relais quasi continu.
     # Minutes creuses (hors :00/:30, très chargées) ; le script sort aussitôt s'il est avant 09h50 Paris.
-    - cron: "7,22,37,52 7-20 * * *"
+    - cron: "7,22,37,52 10-20 * * *"
+    # Matin : créneaux denses (toutes les 5 min, minutes décalées) couvrant 09h00-09h59 Paris été (07 UTC)
+    # et hiver (08 UTC), pour démarrer vers 09h45 même si GitHub saute des déclenchements.
+    - cron: "3,8,13,18,23,28,33,38,43,48,53,58 7-9 * * *"
   workflow_dispatch:
 
 concurrency:
