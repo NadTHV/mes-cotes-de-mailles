@@ -78,3 +78,31 @@ def test_quality_written_in_state_file(tmp_path):
     assert "qualite_jour" in saved.data and saved.races["R1C1"]["qualite"]["arrivee"] is True
     assert saved.races["R1C1"]["qualite"]["statut_extraction"] in ("COMPLET", "PARTIEL")
 
+def test_no_betting_race_is_not_partial():
+    mins = [240, 120, 60, 30, 10, 5, 1]
+    q = race_quality(_race(mins, final_odds={}, rapports={}), _slots(mins))
+    assert q["statut_extraction"] == "SANS_PARIS" and q["complet"] is None and q["raisons"] == ["sans_paris_pmu"]
+def test_first_snapshot_relative_to_window_start():
+    # Course partant 40 min après l'ouverture : 1er relevé à T-40 suffit (au lieu de T-120).
+    mins = [40, 30, 10, 5, 1]
+    start = DEPART - timedelta(minutes=40)
+    q = race_quality(_race(mins), _slots(mins), window_start=start)
+    assert q["statut_extraction"] == "COMPLET" and q["raisons"] == []
+    # Sans la fenêtre, l'ancienne règle (T-120) s'applique.
+    assert "premier_releve_trop_tardif" in race_quality(_race(mins), _slots(mins))["raisons"]
+    # Démarrage vraiment tardif (T-10 alors que la fenêtre ouvrait à T-40) : partiel.
+    late = race_quality(_race([10, 5, 1]), _slots(mins), window_start=start)
+    assert late["statut_extraction"] == "PARTIEL" and "premier_releve_trop_tardif" in late["raisons"]
+def test_out_of_window_race():
+    q = race_quality(_race([]), [], window_start=DEPART + timedelta(hours=1))
+    assert q["statut_extraction"] == "HORS_FENETRE" and q["complet"] is None
+    q = race_quality(_race([]), [], window_end=DEPART - timedelta(hours=1))
+    assert q["statut_extraction"] == "HORS_FENETRE"
+def test_day_quality_ignores_no_betting_and_out_of_window():
+    races = {
+        "R1C1": {"qualite": {"statut_extraction": "COMPLET"}},
+        "R1C2": {"qualite": {"statut_extraction": "SANS_PARIS"}},
+        "R1C3": {"qualite": {"statut_extraction": "HORS_FENETRE"}},
+    }
+    d = day_quality(races)
+    assert d["sans_paris"] == 1 and d["hors_fenetre"] == 1 and d["taux_complet_pct"] == 100.0 and d["jour_complet"] is True

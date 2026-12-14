@@ -213,7 +213,7 @@ class Extractor:
         """Ajoute au fichier du jour les indicateurs de complétude (par course et pour la journée)."""
         for race in self.state.races.values():
             try:
-                race["qualite"] = race_quality(race, self._race_slots(race))
+                race["qualite"] = race_quality(race, self._race_slots(race), self.window_start, self.window_end)
             except Exception:  # noqa: BLE001 - un indicateur ne doit jamais empêcher l'écriture des données
                 log.exception("Calcul de qualité impossible")
         self.state.data["qualite_jour"] = day_quality(self.state.races)

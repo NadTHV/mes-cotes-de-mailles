@@ -12,9 +12,13 @@ STATUS_CANCELLED = "ANNULEE"
 STATUS_IN_PROGRESS = "EN_COURS"
 STATUS_COMPLETE = "COMPLET"
 STATUS_PARTIAL = "PARTIEL"
+STATUS_NO_BETTING = "SANS_PARIS"  # course sans paris PMU (ni rapports ni cotes finales publiés par l'API)
+STATUS_OUT_OF_WINDOW = "HORS_FENETRE"  # course partant avant l'ouverture ou après la fermeture de la fenêtre
 
 
-def race_quality(race: dict, expected_slots: list[datetime]) -> dict:
+
+def race_quality(race: dict, expected_slots: list[datetime], window_start: datetime | None = None,
+                 window_end: datetime | None = None) -> dict:
     """Indicateurs de qualité d'une course.
 
     `expected_slots` : horaires de relevé théoriques de la course (cf. schedule.snapshot_slots).
@@ -23,6 +27,9 @@ def race_quality(race: dict, expected_slots: list[datetime]) -> dict:
         return {"statut_extraction": STATUS_CANCELLED, "complet": None}
 
     depart = datetime.fromisoformat(race["heure_depart"])
+    if (window_start and depart < window_start) or (window_end and depart > window_end):
+        return {"statut_extraction": STATUS_OUT_OF_WINDOW, "complet": None, "raisons": ["hors_fenetre"]}
+
     expected = [s for s in expected_slots if s <= depart]
     snaps = [s for s in race.get("snapshots", []) if datetime.fromisoformat(s["taken_at"]) <= depart]
 
@@ -45,7 +52,12 @@ def race_quality(race: dict, expected_slots: list[datetime]) -> dict:
     reasons = []
     if coverage < cfg.QUALITY_MIN_COVERAGE_PCT:
         reasons.append("releves_insuffisants")
-    if first_min is None or first_min < cfg.QUALITY_MIN_FIRST_SNAPSHOT_MINUTES:
+    # Premier relevé attendu : X min avant le départ, mais jamais avant l'ouverture de la fenêtre (avec tolérance).
+    required_first = cfg.QUALITY_MIN_FIRST_SNAPSHOT_MINUTES
+    if window_start:
+        available = (depart - window_start).total_seconds() / 60
+        required_first = min(required_first, max(0.0, available - cfg.QUALITY_FIRST_SNAPSHOT_TOLERANCE_MINUTES))
+    if first_min is None or first_min < required_first:
         reasons.append("premier_releve_trop_tardif")
     if not has_final:
         reasons.append("cotes_finales_absentes")
@@ -53,6 +65,17 @@ def race_quality(race: dict, expected_slots: list[datetime]) -> dict:
         reasons.append("arrivee_absente")
     if cfg.QUALITY_REQUIRE_RAPPORTS and not has_rapports:
         reasons.append("rapports_absents")
+
+    # Course terminée avec arrivée mais sans rapports NI cotes finales : l'API ne publie pas de paris PMU dessus
+    # (courses étrangères, par ex.). Ce n'est pas un défaut d'extraction : exclue des statistiques de complétude.
+    if race.get("finished") and has_arrivee and not has_final and not has_rapports:
+        return {
+            "statut_extraction": STATUS_NO_BETTING, "complet": None, "raisons": ["sans_paris_pmu"],
+            "releves_attendus": len(expected), "releves_pris": len(snaps), "couverture_pct": round(coverage, 1),
+            "premier_releve_min_avant_depart": first_min, "releves_en_retard": late,
+            "retard_max_s": round(max(lags)) if lags else None,
+            "cotes_finales": has_final, "arrivee": has_arrivee, "rapports": has_rapports,
+        }
 
     if not race.get("finished"):
         status = STATUS_IN_PROGRESS
@@ -78,7 +101,7 @@ def day_quality(races: dict) -> dict:
     """Synthèse de la journée à partir des indicateurs de chaque course (`race["qualite"]`)."""
     quals = [r.get("qualite", {}) for r in races.values()]
     status = [q.get("statut_extraction") for q in quals]
-    active = [s for s in status if s and s != STATUS_CANCELLED]
+    active = [s for s in status if s in (STATUS_COMPLETE, STATUS_PARTIAL, STATUS_IN_PROGRESS)]
     complete = status.count(STATUS_COMPLETE)
     in_progress = status.count(STATUS_IN_PROGRESS)
     partial = status.count(STATUS_PARTIAL)
@@ -88,6 +111,8 @@ def day_quality(races: dict) -> dict:
         "completes": complete,
         "partielles": partial,
         "en_cours": in_progress,
+        "sans_paris": status.count(STATUS_NO_BETTING),
+        "hors_fenetre": status.count(STATUS_OUT_OF_WINDOW),
         "taux_complet_pct": round(100.0 * complete / len(active), 1) if active else None,
         "jour_complet": bool(active) and complete == len(active),
     }

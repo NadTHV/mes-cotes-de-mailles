@@ -97,6 +97,7 @@ SEX_LABELS = {"MALES": "Mâle", "FEMELLES": "Femelle", "HONGRES": "Hongre"}
 # --------------------------------------------------------------------------
 QUALITY_MIN_COVERAGE_PCT = 80  # % minimum de relevés pris avant le départ (vs calendrier théorique)
 QUALITY_MIN_FIRST_SNAPSHOT_MINUTES = 120  # le 1er relevé doit avoir lieu au moins X min avant le départ
+QUALITY_FIRST_SNAPSHOT_TOLERANCE_MINUTES = 15  # tolérance sur le 1er relevé (démarrage un peu tardif)
 QUALITY_MAX_LAG_SECONDS = 90  # un relevé pris plus de X s après son horaire théorique est "en retard"
 QUALITY_REQUIRE_RAPPORTS = True  # exiger les rapports (Simple Gagnant/Placé) pour déclarer une course complète
 QUALITY_MAX_RUNS_KEPT = 50  # nb max de démarrages de relais conservés dans "runs"
