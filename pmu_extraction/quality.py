@@ -24,11 +24,14 @@ def race_quality(race: dict, expected_slots: list[datetime], window_start: datet
     `expected_slots` : horaires de relevé théoriques de la course (cf. schedule.snapshot_slots).
     """
     if "ANNUL" in race.get("statut", ""):
-        return {"statut_extraction": STATUS_CANCELLED, "complet": None}
+        return {"statut_extraction": STATUS_CANCELLED, "complet": None, "resultat_exploitable": False}
 
+    # Résultat exploitable (historique des chevaux, sans les cotes) : course terminée avec arrivée présente.
+    usable = bool(race.get("finished")) and bool(race.get("arrivee"))
     depart = datetime.fromisoformat(race["heure_depart"])
     if (window_start and depart < window_start) or (window_end and depart > window_end):
-        return {"statut_extraction": STATUS_OUT_OF_WINDOW, "complet": None, "raisons": ["hors_fenetre"]}
+        return {"statut_extraction": STATUS_OUT_OF_WINDOW, "complet": None, "raisons": ["hors_fenetre"],
+                "resultat_exploitable": usable}
 
     expected = [s for s in expected_slots if s <= depart]
     snaps = [s for s in race.get("snapshots", []) if datetime.fromisoformat(s["taken_at"]) <= depart]
@@ -70,7 +73,7 @@ def race_quality(race: dict, expected_slots: list[datetime], window_start: datet
     # (courses étrangères, par ex.). Ce n'est pas un défaut d'extraction : exclue des statistiques de complétude.
     if race.get("finished") and has_arrivee and not has_final and not has_rapports:
         return {
-            "statut_extraction": STATUS_NO_BETTING, "complet": None, "raisons": ["sans_paris_pmu"],
+            "statut_extraction": STATUS_NO_BETTING, "complet": None, "raisons": ["sans_paris_pmu"], "resultat_exploitable": usable,
             "releves_attendus": len(expected), "releves_pris": len(snaps), "couverture_pct": round(coverage, 1),
             "premier_releve_min_avant_depart": first_min, "releves_en_retard": late,
             "retard_max_s": round(max(lags)) if lags else None,
@@ -84,6 +87,7 @@ def race_quality(race: dict, expected_slots: list[datetime], window_start: datet
     return {
         "statut_extraction": status,
         "complet": (not reasons) if race.get("finished") else None,
+        "resultat_exploitable": usable,
         "raisons": reasons,
         "releves_attendus": len(expected),
         "releves_pris": len(snaps),

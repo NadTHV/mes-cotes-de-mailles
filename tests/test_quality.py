@@ -106,3 +106,17 @@ def test_day_quality_ignores_no_betting_and_out_of_window():
     }
     d = day_quality(races)
     assert d["sans_paris"] == 1 and d["hors_fenetre"] == 1 and d["taux_complet_pct"] == 100.0 and d["jour_complet"] is True
+
+
+def test_resultat_exploitable_indicator():
+    mins = [240, 120, 60, 30, 10, 5, 1]
+    assert race_quality(_race(mins), _slots(mins))["resultat_exploitable"] is True
+    # Partielle (relevés manquants) mais résultat présent : exploitable pour l'historique.
+    assert race_quality(_race([5, 1], rapports=None), _slots(mins))["resultat_exploitable"] is True
+    # Sans paris PMU, hors fenêtre : exploitable si terminée avec arrivée.
+    assert race_quality(_race(mins, final_odds={}, rapports={}), _slots(mins))["resultat_exploitable"] is True
+    assert race_quality(_race([]), [], window_start=DEPART + timedelta(hours=1))["resultat_exploitable"] is True
+    # Pas d'arrivée, en cours ou annulée : non exploitable.
+    assert race_quality(_race(mins, arrivee={}), _slots(mins))["resultat_exploitable"] is False
+    assert race_quality(_race(mins, finished=False), _slots(mins))["resultat_exploitable"] is False
+    assert race_quality({"statut": "ANNULEE", "heure_depart": DEPART.isoformat()}, [])["resultat_exploitable"] is False
