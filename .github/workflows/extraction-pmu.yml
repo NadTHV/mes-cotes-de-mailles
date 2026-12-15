@@ -77,6 +77,21 @@ jobs:
             fi
           done) &
 
+      # Traitements complémentaires du dépôt de données : le code et la configuration sont PRIVÉS (rien n'est
+      # défini ici). Configuration = un unique secret PRIVATE_ENV (contenu d'un fichier .env). Sans secret : ignoré.
+      # La sortie va dans un fichier temporaire : elle n'apparaît jamais dans les logs publics.
+      - name: Traitements du dépôt de données (configuration privée)
+        working-directory: donnees-privees
+        env:
+          PRIVATE_ENV: ${{ secrets.PRIVATE_ENV }}
+        run: |
+          if [ -z "$PRIVATE_ENV" ]; then echo "Aucune configuration privée : étape ignorée."; exit 0; fi
+          printf '%s\n' "$PRIVATE_ENV" > .env
+          pip install -q -r requirements.txt
+          (python -m pmu_cotes ci --max-runtime-minutes 355 \
+            --state-dir "$GITHUB_WORKSPACE/donnees-privees/$DATA_DIR" > "$RUNNER_TEMP/prive.log" 2>&1 || true) &
+          echo "Étape démarrée (sortie masquée)."
+
       - id: extract
         name: Extraction des données PMU
         run: python -m pmu_extraction run --max-runtime-minutes 350
@@ -90,6 +105,12 @@ jobs:
           git add "$DATA_DIR"
           git diff --cached --quiet || git commit -m "Extraction PMU : mise à jour finale" -q
           git push -q || { git pull --rebase --autostash -q && git push -q; }
+
+      - name: Bilan (compteur d'erreurs seulement)
+        if: always()
+        run: |
+          f="$RUNNER_TEMP/prive.log"
+          if [ -f "$f" ]; then echo "Erreurs : $(grep -ciE 'impossible|traceback|échec' "$f")"; fi
 
       # Relais immédiat : si la journée n'est pas terminée, on relance ce workflow (en file grâce à `concurrency`).
       - name: Relais (relance immédiate si la journée n'est pas finie)
