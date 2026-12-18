@@ -256,6 +256,11 @@ class Extractor:
             if self.all_finished():
                 log.info("Toutes les courses sont terminées : arrêt.")
                 break
+            failing = getattr(self.client, "failing_minutes", lambda: 0.0)()
+            if failing >= cfg.API_BLOCKED_ABORT_MINUTES:
+                log.error("API PMU en échec continu depuis %.0f min (blocage de l'IP ?) : arrêt, "
+                          "le relais redémarrera sur un autre runner.", failing)
+                break
             if max_runtime_minutes and (_time.monotonic() - started) / 60 >= max_runtime_minutes:
                 log.info("Durée maximale atteinte : arrêt (le relais reprendra le fichier sauvegardé).")
                 break

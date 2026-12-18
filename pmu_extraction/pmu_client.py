@@ -21,8 +21,25 @@ class PmuClient:
         self.retries = cfg.HTTP_RETRIES if retries is None else retries
         self.session = requests.Session()
         self.session.headers.update({"User-Agent": cfg.USER_AGENT, "Accept": "application/json"})
+        self._failing_since: float | None = None  # début de la série d'échecs en cours (None si tout va bien)
+
+    def failing_minutes(self) -> float:
+        """Durée (min) depuis laquelle toutes les requêtes échouent sans aucun succès entre-temps."""
+        if self._failing_since is None:
+            return 0.0
+        return (_time.monotonic() - self._failing_since) / 60
 
     def _get(self, path: str):
+        try:
+            data = self._get_once(path)
+        except PmuApiError:
+            if self._failing_since is None:
+                self._failing_since = _time.monotonic()
+            raise
+        self._failing_since = None
+        return data
+
+    def _get_once(self, path: str):
         last_error = None
         for base in self.bases:
             for attempt in range(self.retries + 1):

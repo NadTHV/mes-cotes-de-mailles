@@ -46,6 +46,10 @@ PMU_API_BASES = [
 ]
 HTTP_TIMEOUT_SECONDS = 15
 HTTP_RETRIES = 2
+# Si l'API échoue en continu (ex. 403 : adresse IP du runner bloquée) pendant cette durée, le run s'arrête
+# pour que le relais redémarre sur un nouveau runner (autre adresse IP).
+API_BLOCKED_ABORT_MINUTES = 10
+
 HTTP_MAX_WORKERS = 8  # requêtes parallèles maximum
 USER_AGENT = "Mozilla/5.0 (mes-cotes-de-mailles)"
 
