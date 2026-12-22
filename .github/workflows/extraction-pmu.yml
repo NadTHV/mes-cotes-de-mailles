@@ -14,6 +14,8 @@ on:
     # Matin : créneaux denses (toutes les 5 min, minutes décalées) couvrant 09h00-09h59 Paris été (07 UTC)
     # et hiver (08 UTC), pour démarrer vers 09h45 même si GitHub saute des déclenchements.
     - cron: "3,8,13,18,23,28,33,38,43,48,53,58 7-9 * * *"
+    # Bilan de fin de journée : ~23h07 Paris (21h07 UTC en été, 22h07 UTC en hiver ; l'autre créneau est inoffensif).
+    - cron: "7 21,22 * * *"
   workflow_dispatch:
 
 concurrency:
@@ -57,6 +59,18 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      # Bilan quotidien (code PRIVÉ, sortie masquée) : rattrapage des journées passées manquantes. Placé avant le
+      # démarrage de la boucle de publication pour éviter tout conflit git dans le dépôt de données.
+      - name: Rattrapage du bilan quotidien (code privé)
+        working-directory: donnees-privees
+        run: |
+          pip install -q -r requirements.txt
+          python -m pmu_cotes bilan > "$RUNNER_TEMP/bilan.log" 2>&1 || true
+          echo "Erreurs : $(grep -ciE 'impossible|traceback' "$RUNNER_TEMP/bilan.log" || true)"
+          git add data/suivi data/stats
+          git diff --cached --quiet || git commit -m "Bilan quotidien : rattrapage" -q
+          git push -q || { git pull --rebase --autostash -q && git push -q; } || true
 
       # Publication : toutes les 10 min ET immédiatement quand le relevé « T-5 min » d'une course est écrit
       # (l'extracteur crée alors le fichier signal ; ainsi pmu-suivi-cotes dispose de données fraîches avant le départ).
@@ -118,6 +132,18 @@ jobs:
           git add "$DATA_DIR"
           git diff --cached --quiet || git commit -m "Extraction PMU : mise à jour finale" -q
           git push -q || { git pull --rebase --autostash -q && git push -q; }
+
+      - name: Bilan de fin de journée (code privé, à partir de 23h Paris)
+        if: always()
+        working-directory: donnees-privees
+        run: |
+          python -m pmu_cotes bilan > "$RUNNER_TEMP/bilan.log" 2>&1 || true
+          echo "Erreurs : $(grep -ciE 'impossible|traceback' "$RUNNER_TEMP/bilan.log" || true)"
+          for i in 1 2 3; do
+            git add data/suivi data/stats && { git diff --cached --quiet || git commit -m "Bilan quotidien : export, recap, historique" -q; } \
+              && { git push -q || { git pull --rebase --autostash -q && git push -q; }; } && break
+            sleep 5
+          done
 
       - name: Bilan (compteur d'erreurs seulement)
         if: always()
