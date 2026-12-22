@@ -70,10 +70,17 @@ jobs:
             sleep 5
             now=$(date +%s)
             if [ -f "$SIGNAL" ] || [ $((now - last)) -ge 600 ]; then
+              if [ -f "$SIGNAL" ]; then why=signal; else why=periodique; fi
               rm -f "$SIGNAL"
               last=$now
+              echo "[publication] $(date -u +%H:%M:%S) declencheur=$why"
               git add "$DATA_DIR"
-              git diff --cached --quiet || { git commit -m "Extraction PMU : sauvegarde intermédiaire" -q && { git push -q || { git pull --rebase --autostash -q && git push -q; }; }; }
+              if git diff --cached --quiet; then
+                echo "[publication] $(date -u +%H:%M:%S) rien a publier"
+              else
+                git commit -m "Extraction PMU : sauvegarde intermédiaire" -q && { git push -q || { echo "[publication] push refuse, rebase"; git pull --rebase --autostash -q && git push -q; }; }
+                echo "[publication] $(date -u +%H:%M:%S) termine (code $?)"
+              fi
             fi
           done) &
 
