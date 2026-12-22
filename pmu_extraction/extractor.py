@@ -192,6 +192,7 @@ class Extractor:
 
     def save_if_needed(self, force: bool = False) -> None:
         """Écrit le fichier du jour (le seul fichier produit par le projet)."""
+        self._write_next_departure()
         if self._dirty or force:
             self.update_quality()
             self.state.save()
@@ -199,6 +200,29 @@ class Extractor:
             if self._push_pending:
                 self._push_pending = False
                 self._signal_push()
+
+    def _write_next_departure(self) -> None:
+        """Écrit (epoch) le prochain départ à venir dans `<signal>.next` : filet de sécurité du workflow,
+        qui force une publication si le signal T-5 min a été perdu."""
+        if not cfg.PUSH_SIGNAL_FILE:
+            return
+        now = self.clock()
+        upcoming = []
+        for race in self.state.races.values():
+            try:
+                dep = datetime.fromisoformat(race["heure_depart"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if dep > now:
+                upcoming.append(dep)
+        if not upcoming:
+            return
+        try:
+            nxt = cfg.PUSH_SIGNAL_FILE.with_name(cfg.PUSH_SIGNAL_FILE.name + ".next")
+            nxt.parent.mkdir(parents=True, exist_ok=True)
+            nxt.write_text(str(int(min(upcoming).timestamp())))
+        except OSError as exc:
+            log.warning("Ecriture du prochain depart impossible : %s", exc)
 
     def _signal_push(self) -> None:
         """Demande la publication immédiate du fichier du jour (fichier signal surveillé par le workflow)."""

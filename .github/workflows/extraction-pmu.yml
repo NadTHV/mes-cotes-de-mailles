@@ -69,8 +69,14 @@ jobs:
           while true; do
             sleep 5
             now=$(date +%s)
-            if [ -f "$SIGNAL" ] || [ $((now - last)) -ge 600 ]; then
-              if [ -f "$SIGNAL" ]; then why=signal; else why=periodique; fi
+            # Filet de sécurité : si aucune publication depuis le relevé T-5 min (signal perdu), publier à T-4 min 10 s.
+            force=0
+            if [ -f "$SIGNAL.next" ]; then
+              nxt=$(cat "$SIGNAL.next" 2>/dev/null || echo 0)
+              if [ "$nxt" -gt "$now" ] 2>/dev/null && [ $((nxt - now)) -le 250 ] && [ "$last" -lt $((nxt - 285)) ]; then force=1; fi
+            fi
+            if [ -f "$SIGNAL" ] || [ "$force" = 1 ] || [ $((now - last)) -ge 600 ]; then
+              if [ -f "$SIGNAL" ]; then why=signal; elif [ "$force" = 1 ]; then why=filet; else why=periodique; fi
               rm -f "$SIGNAL"
               last=$now
               echo "[publication] $(date -u +%H:%M:%S) declencheur=$why"
